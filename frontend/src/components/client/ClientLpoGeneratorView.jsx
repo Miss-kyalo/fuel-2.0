@@ -1,3 +1,4 @@
+// src/components/client/ClientLpoGeneratorView.jsx
 import React, { useState } from 'react';
 import { Upload, CheckCircle2, FileText, Download } from 'lucide-react';
 import { useFuelGuard } from '../../context/FuelGuardContext';
@@ -11,9 +12,34 @@ export default function ClientLpoGeneratorView() {
   const [rate, setRate] = useState(200);
   const [route, setRoute] = useState('Nairobi - Mombasa transit fueling');
 
-  const handleGenerate = (e) => {
+  const litersNum = Number(authorizedLiters);
+  const rateNum = Number(rate);
+  const estimatedValue =
+    Number.isFinite(litersNum) && Number.isFinite(rateNum) && litersNum > 0 && rateNum > 0
+      ? litersNum * rateNum
+      : 0;
+
+  const handleGenerate = async (e) => {
     e.preventDefault();
-    createLpo({ truckPlate, driver, grade, authorizedLiters, rate, route });
+    if (
+      !truckPlate.trim() ||
+      !driver.trim() ||
+      !Number.isFinite(litersNum) ||
+      litersNum <= 0 ||
+      !Number.isFinite(rateNum) ||
+      rateNum <= 0
+    ) {
+      showToast('Enter valid truck plate, driver, positive liters, and unit rate.');
+      return;
+    }
+    await createLpo({
+      truckPlate: truckPlate.trim().toUpperCase(),
+      driver: driver.trim(),
+      grade,
+      authorizedLiters: litersNum,
+      rate: rateNum,
+      route: route.trim(),
+    });
   };
 
   return (
@@ -89,8 +115,10 @@ export default function ClientLpoGeneratorView() {
                 </label>
                 <input
                   type="number"
+                  min="1"
+                  step="any"
                   value={authorizedLiters}
-                  onChange={(e) => setAuthorizedLiters(Number(e.target.value))}
+                  onChange={(e) => setAuthorizedLiters(e.target.value)}
                   className="w-full rounded-lg border border-slate-700 bg-[#08101c] px-3 py-2 text-xs text-white"
                   required
                 />
@@ -101,15 +129,18 @@ export default function ClientLpoGeneratorView() {
                 </label>
                 <input
                   type="number"
+                  min="0.01"
+                  step="0.01"
                   value={rate}
-                  onChange={(e) => setRate(Number(e.target.value))}
+                  onChange={(e) => setRate(e.target.value)}
                   className="w-full rounded-lg border border-slate-700 bg-[#08101c] px-3 py-2 text-xs text-white"
+                  required
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-slate-400">Estimated Total Value</label>
                 <div className="rounded-lg border border-slate-800 bg-[#08101c] px-3 py-2 text-xs font-bold text-emerald-400">
-                  KES {(authorizedLiters * rate).toLocaleString()}
+                  KES {estimatedValue.toLocaleString()}
                 </div>
               </div>
             </div>
@@ -149,6 +180,7 @@ export default function ClientLpoGeneratorView() {
               </div>
               <div className="mt-0.5 text-[11px] text-emerald-400">{l.status}</div>
               <button
+                type="button"
                 onClick={() =>
                   setPreviewDoc({
                     type: 'elpo',

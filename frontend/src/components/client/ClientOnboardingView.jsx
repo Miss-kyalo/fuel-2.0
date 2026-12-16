@@ -1,17 +1,34 @@
+// src/components/client/ClientOnboardingView.jsx
 import React, { useState } from 'react';
 import { ShieldCheck, QrCode, CheckCircle2 } from 'lucide-react';
 import { useFuelGuard } from '../../context/FuelGuardContext';
 
 export default function ClientOnboardingView() {
-  const { brand, activateClientOnboarding, creditLimit, vehicles, setClientTab } = useFuelGuard();
+  const { brand, activateClientOnboarding, creditLimit, vehicles, setClientTab, showToast } =
+    useFuelGuard();
   const [clientName, setClientName] = useState(brand.clientName);
   const [kraPin, setKraPin] = useState(brand.clientPin);
   const [password, setPassword] = useState('FuelGuard@2026');
   const [twoFactorCode, setTwoFactorCode] = useState('482910');
 
+  const isStrongPassword =
+    password.length >= 12 && /[^A-Za-z0-9]/.test(password);
+
   const handleActivate = async (e) => {
     e.preventDefault();
-    await activateClientOnboarding({ clientName, kraPin, twoFactorCode });
+    if (!isStrongPassword) {
+      showToast('Password must be at least 12 characters and include a symbol.');
+      return;
+    }
+    if (!/^\d{6}$/.test(String(twoFactorCode || '').trim())) {
+      showToast('Enter a valid 6-digit 2FA code.');
+      return;
+    }
+    await activateClientOnboarding({
+      clientName: clientName.trim(),
+      kraPin: kraPin.trim().toUpperCase(),
+      twoFactorCode: twoFactorCode.trim(),
+    });
     setClientTab('disputes');
   };
 
@@ -62,8 +79,14 @@ export default function ClientOnboardingView() {
               className="w-full rounded-lg border border-slate-700 bg-[#08101c] px-3 py-2 text-xs text-white"
               required
             />
-            <div className="mt-1 text-[11px] text-emerald-400">
-              ✓ Strong • 12+ chars, symbols
+            <div
+              className={`mt-1 text-[11px] ${
+                isStrongPassword ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {isStrongPassword
+                ? '✓ Strong • 12+ chars, symbols'
+                : 'Use 12+ characters including a symbol'}
             </div>
           </div>
 
@@ -77,8 +100,10 @@ export default function ClientOnboardingView() {
                   Enable Two-Factor Authentication (2FA)
                 </div>
                 <input
+                  inputMode="numeric"
+                  maxLength={6}
                   value={twoFactorCode}
-                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="6-Digit 2FA Code (e.g. 482910)"
                   className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#0d1626] px-2.5 py-1.5 text-xs text-white"
                 />
@@ -91,7 +116,10 @@ export default function ClientOnboardingView() {
           <div className="font-semibold text-white">Assigned Fleet Credit & Vehicles</div>
           <div className="mt-2 flex flex-wrap gap-6 text-slate-300">
             <span>
-              Credit Limit: <strong className="text-emerald-400">KES {creditLimit.toLocaleString()}</strong>
+              Credit Limit:{' '}
+              <strong className="text-emerald-400">
+                KES {Number(creditLimit || 0).toLocaleString()}
+              </strong>
             </span>
             <span>
               Discount Rate: <strong className="text-sky-400">KES 2.00 / Liter</strong>
@@ -114,7 +142,7 @@ export default function ClientOnboardingView() {
         </button>
 
         {brand.onboarded && (
-          <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400 ml-4">
+          <div className="ml-4 inline-flex items-center gap-1.5 text-xs text-emerald-400">
             <CheckCircle2 className="h-4 w-4" /> Portal Activated
           </div>
         )}

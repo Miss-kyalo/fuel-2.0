@@ -1,4 +1,5 @@
-import React from 'react';
+// src/components/client/ClientPortal.jsx
+import React, { useMemo } from 'react';
 import {
   UserCheck,
   FileText,
@@ -15,12 +16,23 @@ import ClientStatementsView from './ClientStatementsView';
 import BrandSettingsView from '../shared/BrandSettingsView';
 import ClientFleetView from './ClientFleetView';
 
+function getClientInitials(name = '') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'FG';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export default function ClientPortal() {
   const { clientTab, setClientTab, brand, disputes, creditLimit, outstandingBalance } =
     useFuelGuard();
 
   const openDisputes = disputes.filter((d) => d.status === 'Under Review').length;
-  const availableCredit = Math.max(0, creditLimit - outstandingBalance);
+  const availableCredit = Math.max(
+    0,
+    Number(creditLimit || 0) - Number(outstandingBalance || 0)
+  );
+  const initials = useMemo(() => getClientInitials(brand?.clientName), [brand?.clientName]);
 
   const navItems = [
     { id: 'onboarding', label: 'Client Onboarding & 2FA', icon: UserCheck },
@@ -37,14 +49,14 @@ export default function ClientPortal() {
   ];
 
   return (
-    <div className="flex min-h-[calc(100vh-3.5rem)]">
+    <div className="flex min-h-[calc(100vh-3.5rem)] flex-col md:flex-row">
       <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-800 bg-[#0a1220] p-4 md:flex">
         <div className="mb-6 flex items-center gap-2.5 px-2">
           <div
             style={{ backgroundColor: brand.secondaryColor }}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold text-white"
           >
-            AL
+            {initials}
           </div>
           <div>
             <div className="text-sm font-bold text-white">{brand.clientName}</div>
@@ -58,6 +70,7 @@ export default function ClientPortal() {
             const active = clientTab === item.id;
             return (
               <button
+                type="button"
                 key={item.id}
                 onClick={() => setClientTab(item.id)}
                 style={active ? { backgroundColor: `${brand.primaryColor}33` } : undefined}
@@ -93,6 +106,23 @@ export default function ClientPortal() {
       </aside>
 
       <main className="flex-1 overflow-y-auto p-5 md:p-7">
+        <div className="mb-4 flex gap-2 overflow-x-auto pb-2 md:hidden">
+          {navItems.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              onClick={() => setClientTab(item.id)}
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                clientTab === item.id
+                  ? 'bg-sky-600 text-white'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
         {clientTab === 'onboarding' && <ClientOnboardingView />}
         {clientTab === 'disputes' && <ClientDisputesView />}
         {clientTab === 'elpos' && <ClientLpoGeneratorView />}

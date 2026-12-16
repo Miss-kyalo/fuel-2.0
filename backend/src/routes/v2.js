@@ -1,15 +1,9 @@
 import { Router } from 'express';
 import { v2Store } from '../data/v2Store.js';
 import { store } from '../data/store.js';
+import { requireStationOwner2FA } from '../middleware/stationOwnerGate.js';
 
 const router = Router();
-
-function requireStationOwner2FA(_req, res, next) {
-  if (!v2Store.stationOwnerAuth.twoFactorVerified) {
-    return res.status(403).json({ error: 'Complete station owner 2FA setup before this operation.' });
-  }
-  next();
-}
 
 router.get('/workspace', (_req, res) => {
   res.json({

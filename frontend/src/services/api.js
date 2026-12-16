@@ -1,17 +1,30 @@
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
+function publishApiStatus(online, error = '') {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('fuelguard-api-status', { detail: { online, error } }));
+  }
+}
+
 async function request(path, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(`${API_BASE}${path}`, {
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         ...(options.headers || {}),
       },
       ...options,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    clearTimeout(timeout);
+    publishApiStatus(true, res.ok ? '' : `API returned HTTP ${res.status}`);
+    if (!res.ok) return null;
     return await res.json();
-  } catch {
+  } catch (error) {
+    clearTimeout(timeout);
+    publishApiStatus(false, error?.name === 'AbortError' ? 'API request timed out' : 'API is unreachable');
     return null;
   }
 }

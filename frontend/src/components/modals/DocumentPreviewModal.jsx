@@ -1,6 +1,8 @@
+// src/components/shared/DocumentPreviewModal.jsx
 import React from 'react';
 import { X, Download, ShieldCheck, QrCode, CheckCircle2 } from 'lucide-react';
 import { useFuelGuard } from '../../context/FuelGuardContext';
+import { downloadDocumentReceipt } from '../../utils/exportData';
 
 export default function DocumentPreviewModal() {
   const { previewDoc, setPreviewDoc, brand, showToast } = useFuelGuard();
@@ -10,10 +12,12 @@ export default function DocumentPreviewModal() {
   const isInvoice = previewDoc.type === 'invoice';
   const isCreditNote = previewDoc.type === 'credit_note';
 
-  const totalAmount = Number(previewDoc.amount || 84000);
-  const rml = Math.round((previewDoc.liters || 420) * 7.857);
-  const netBeforeVat = Math.round((totalAmount - rml) / 1.16);
-  const vat = totalAmount - rml - netBeforeVat;
+  const totalAmount = Math.max(0, Number(previewDoc.amount ?? 84000) || 0);
+  const volumeLiters = Math.max(0, Number(previewDoc.liters ?? 420) || 0);
+  const unitRate = Math.max(0, Number(previewDoc.rate ?? 200) || 0);
+  const rml = Math.round(volumeLiters * 7.857);
+  const netBeforeVat = Math.max(0, Math.round((totalAmount - rml) / 1.16));
+  const vat = Math.max(0, totalAmount - rml - netBeforeVat);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
@@ -31,14 +35,20 @@ export default function DocumentPreviewModal() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => showToast(`Downloaded ${previewDoc.docNumber}.pdf`)}
+              type="button"
+              onClick={() => {
+                downloadDocumentReceipt(previewDoc, brand);
+                showToast(`Downloaded ${previewDoc.docNumber} text receipt (prototype).`);
+              }}
               style={{ backgroundColor: brand.primaryColor }}
               className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
             >
-              <Download className="h-3.5 w-3.5" /> Download PDF
+              <Download className="h-3.5 w-3.5" /> Download receipt (.txt)
             </button>
             <button
+              type="button"
               onClick={() => setPreviewDoc(null)}
+              aria-label="Close document preview"
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
             >
               <X className="h-4 w-4" />
@@ -51,7 +61,7 @@ export default function DocumentPreviewModal() {
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <div className="text-lg font-extrabold tracking-tight text-slate-900">
-                  FUELGUARD • {brand.stationName.toUpperCase()}
+                  FUELGUARD • {String(brand.stationName || '').toUpperCase()}
                 </div>
                 <div className="mt-1 text-xs text-slate-600">
                   Station ID: {brand.stationId} • KRA PIN: {brand.stationPin}
@@ -68,7 +78,7 @@ export default function DocumentPreviewModal() {
                   {previewDoc.docNumber}
                 </div>
                 <div className="text-xs text-slate-500">
-                  Date: {previewDoc.date || '14 Dec 2026'}
+                  Date: {previewDoc.date || new Date().toLocaleDateString('en-GB')}
                 </div>
               </div>
             </div>
@@ -109,9 +119,9 @@ export default function DocumentPreviewModal() {
                       ? `Contract Rate Adjustment / Rebate Credit (${previewDoc.ref || 'DISP-0413'})`
                       : `${previewDoc.grade || 'Automotive Diesel (ULSD)'} - Forecourt Dispense`}
                   </td>
-                  <td className="py-3 text-right">{previewDoc.liters || 420} L</td>
+                  <td className="py-3 text-right">{volumeLiters} L</td>
                   <td className="py-3 text-right">
-                    {isCreditNote ? '2.00' : (previewDoc.rate || 200).toFixed(2)}
+                    {isCreditNote ? '2.00' : unitRate.toFixed(2)}
                   </td>
                   <td className="py-3 text-right font-semibold">
                     {isCreditNote ? `- ${totalAmount.toLocaleString()}` : totalAmount.toLocaleString()}

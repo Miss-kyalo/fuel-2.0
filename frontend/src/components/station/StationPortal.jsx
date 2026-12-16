@@ -1,3 +1,4 @@
+import ReceivedCashReconView from "./ReceivedCashReconView";
 import React from 'react';
 import {
   Activity,
@@ -7,7 +8,9 @@ import {
   FileCheck2,
   FileText,
   Landmark,
+  Smartphone,
   Lock,
+  ShieldCheck,
   MessageSquareWarning,
   Palette,
 } from 'lucide-react';
@@ -18,8 +21,11 @@ import LiveForecourtControlView from './LiveForecourtControlView';
 import StationLposQueueView from './StationLposQueueView';
 import StationTankReconView from './StationTankReconView';
 import BankReconciliationView from './BankReconciliationView';
+import MpesaQrReconView from './MpesaQrReconView';
 import StationDisputesView from './StationDisputesView';
 import BrandSettingsView from '../shared/BrandSettingsView';
+import FirstPasswordModal from '../modals/FirstPasswordModal';
+import StationAttendantView from './StationAttendantView';
 
 export default function StationPortal() {
   const {
@@ -40,10 +46,12 @@ export default function StationPortal() {
   const readyLposCount = lpos.filter((lpo) => lpo.status !== 'Dispensed & Invoiced').length;
   const navItems = [
     { id: 'live-forecourt', label: 'Live Forecourt Pumps', icon: Activity },
+    { id: 'attendant', label: 'Attendant LPO Check', icon: ShieldCheck },
     { id: 'lpos-queue', label: 'All e-LPO Fuel Requests', icon: FileText, badge: readyLposCount },
     { id: 'etims-onboarding', label: 'KRA eTIMS & Tank/Pump Setup', icon: Cpu },
     { id: 'tank-recon', label: 'Wet-Stock / Tank Recon', icon: Database },
     { id: 'bank-recon', label: 'Bank Reconciliation', icon: Landmark, badge: pendingBankMatches },
+    { id: 'mpesa-qr-recon', label: 'M-Pesa QR & Recon', icon: Smartphone },
     { id: 'disputes', label: 'Disputes & Credit Notes', icon: MessageSquareWarning, badge: openDisputes },
     { id: 'etims', label: 'eTIMS Invoices', icon: FileCheck2 },
     { id: 'owner-2fa', label: 'Owner 1st Login & 2FA', icon: Lock },
@@ -54,14 +62,18 @@ export default function StationPortal() {
     ? <StationOwnerAuthView />
     : stationTab === 'live-forecourt'
       ? <LiveForecourtControlView />
+      : stationTab === 'attendant'
+        ? <StationAttendantView />
       : stationTab === 'lpos-queue'
         ? <StationLposQueueView />
         : stationTab === 'etims-onboarding'
           ? <StationEtimsOnboardingView />
           : stationTab === 'tank-recon'
             ? <StationTankReconView />
-            : stationTab === 'bank-recon'
+            :stationTab === 'received-cash' ? <ReceivedCashReconView /> :  stationTab === 'bank-recon'
               ? <BankReconciliationView />
+              : stationTab === 'mpesa-qr-recon'
+                ? <MpesaQrReconView />
               : stationTab === 'disputes'
                 ? <StationDisputesView />
                 : stationTab === 'owner-2fa'

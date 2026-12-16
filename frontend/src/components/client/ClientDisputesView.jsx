@@ -1,40 +1,62 @@
-import React, { useState } from 'react';
+// src/components/client/ClientDisputesView.jsx
+import React, { useState, useEffect } from 'react';
 import { Plus, Upload, Download, CheckCircle2 } from 'lucide-react';
 import { useFuelGuard } from '../../context/FuelGuardContext';
 
 export default function ClientDisputesView() {
   const { disputes, fuelEntries, raiseDispute, setPreviewDoc, brand, showToast } = useFuelGuard();
   const [showForm, setShowForm] = useState(true);
-  const [selectedEntryId, setSelectedEntryId] = useState(fuelEntries[0]?.id || 'FUEL-2026-0881');
+  const [selectedEntryId, setSelectedEntryId] = useState(fuelEntries[0]?.id || '');
   const [category, setCategory] = useState('03 - Price / Discount Rate Discrepancy');
   const [disputedAmount, setDisputedAmount] = useState(840);
   const [notes, setNotes] = useState(
     'LPO eLPO-2026-9421 specifies contracted fuel rate KES 198.00/L with KES 2.00/L rebate, billed at KES 200.00/L.'
   );
 
+  useEffect(() => {
+    if (!selectedEntryId && fuelEntries[0]?.id) {
+      setSelectedEntryId(fuelEntries[0].id);
+    }
+  }, [fuelEntries, selectedEntryId]);
+
   const openCount = disputes.filter((d) => d.status === 'Under Review').length;
   const resolvedCount = disputes.filter((d) => d.status === 'Resolved').length;
   const totalCreditIssued = disputes
     .filter((d) => d.status === 'Resolved')
-    .reduce((sum, d) => sum + d.disputedAmount, 0);
+    .reduce((sum, d) => sum + Number(d.disputedAmount || 0), 0);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    const amount = Number(disputedAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showToast('Enter a disputed amount greater than zero.');
+      return;
+    }
     const targetEntry = fuelEntries.find((f) => f.id === selectedEntryId) || fuelEntries[0];
-    raiseDispute({
+    if (!targetEntry) {
+      showToast('No fuel entry available to dispute.');
+      return;
+    }
+    const liters = Number(targetEntry.liters || 0);
+    const billedRate = Number(targetEntry.rate || 0);
+    const billedAmount = Number(targetEntry.totalValue || billedRate * liters);
+    const contractRate = liters > 0 ? Math.max(0, billedRate - amount / liters) : billedRate;
+    const expectedAmount = Math.max(0, billedAmount - amount);
+
+    await raiseDispute({
       fuelEntryId: targetEntry.id,
       invoiceRef: targetEntry.invoiceNumber,
       lpoRef: targetEntry.lpoNumber,
       truckPlate: targetEntry.truckPlate,
-      liters: targetEntry.liters,
-      billedRate: targetEntry.rate,
-      contractRate: targetEntry.rate - Number(disputedAmount) / targetEntry.liters,
-      billedAmount: targetEntry.totalValue,
-      expectedAmount: targetEntry.totalValue - Number(disputedAmount),
-      disputedAmount: Number(disputedAmount),
+      liters,
+      billedRate,
+      contractRate,
+      billedAmount,
+      expectedAmount,
+      disputedAmount: amount,
       category,
-      notes,
-      attachment: `${targetEntry.lpoNumber}.pdf`,
+      notes: notes.trim(),
+      attachment: `${targetEntry.lpoNumber || targetEntry.id}.pdf`,
     });
   };
 
@@ -49,7 +71,8 @@ export default function ClientDisputesView() {
           </p>
         </div>
         <button
-          onClick={() => setShowForm(!showForm)}
+          type="button"
+          onClick={() => setShowForm((prev) => !prev)}
           style={{ backgroundColor: brand.primaryColor }}
           className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white shadow hover:opacity-90"
         >
@@ -91,7 +114,7 @@ export default function ClientDisputesView() {
               {fuelEntries.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.id} | {f.invoiceNumber} ({f.date} • {f.liters} L • KES{' '}
-                  {f.totalValue.toLocaleString()} • {f.truckPlate})
+                  {Number(f.totalValue || 0).toLocaleString()} • {f.truckPlate})
                 </option>
               ))}
             </select>
@@ -116,8 +139,11 @@ export default function ClientDisputesView() {
               </label>
               <input
                 type="number"
+                min="0.01"
+                step="0.01"
+                required
                 value={disputedAmount}
-                onChange={(e) => setDisputedAmount(Number(e.target.value))}
+                onChange={(e) => setDisputedAmount(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-[#08101c] px-3 py-2 text-xs text-white"
               />
             </div>
@@ -176,12 +202,13 @@ export default function ClientDisputesView() {
                 <td className="px-4 py-3 font-mono">{d.fuelEntryId}</td>
                 <td className="px-4 py-3 font-mono">{d.lpoRef}</td>
                 <td className="px-4 py-3 font-semibold text-white">
-                  KES {d.disputedAmount.toLocaleString()}
+                  KES {Number(d.disputedAmount || 0).toLocaleString()}
                 </td>
                 <td className="px-4 py-3">{d.status}</td>
                 <td className="px-4 py-3">
                   {d.creditNoteNumber ? (
                     <button
+                      type="button"
                       onClick={() =>
                         setPreviewDoc({
                           type: 'credit_note',

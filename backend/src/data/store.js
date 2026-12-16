@@ -1,4 +1,5 @@
 export const store = {
+  storedFiles: [],
   brand: {
     stationName: 'Athi River Expressway Service Station',
     stationId: 'STN-ATH-001',

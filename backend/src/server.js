@@ -1,19 +1,88 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 import apiRoutes from './routes/api.js';
 import v2Routes from './routes/v2.js';
-
-dotenv.config();
+import { pool } from './config/db.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { workspacePersistenceMiddleware, initializeWorkspacePersistence } from './services/workspacePersistence.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const allowedOrigins = new Set(
+  (process.env.CORS_ORIGINS || 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+);
 
-app.use(cors());
-app.use(express.json());
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: (req) => req.path.startsWith('/v2/station-auth'),
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+});
+
+app.disable('x-powered-by');
+app.use(helmet());
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    const error = new Error('Origin is not allowed by CORS.');
+    error.status = 403;
+    return callback(error);
+  },
+  credentials: true,
+}));
+app.use(express.json({ limit: '1mb' }));
+app.use('/api/v2/station-auth', authLimiter);
+app.use('/api', apiLimiter);
+app.use('/api', workspacePersistenceMiddleware);
 app.use('/api', apiRoutes);
 app.use('/api/v2', v2Routes);
+app.use(notFoundHandler);
+app.use(errorHandler);
 
-app.listen(PORT, () => {
-  console.log(`FuelGuard backend running on http://localhost:${PORT}`);
-});
+let server;
+let shuttingDown = false;
+
+async function shutdown(reason, error) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  if (error) console.error(`[FuelGuard] ${reason}:`, error);
+  else console.log(`[FuelGuard] ${reason}; shutting down.`);
+  const forceExit = setTimeout(() => process.exit(1), 10000);
+  forceExit.unref();
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  if (pool) await pool.end();
+  clearTimeout(forceExit);
+  if (error) process.exitCode = 1;
+}
+
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
+process.once('uncaughtException', (error) => shutdown('Uncaught exception', error));
+process.once('unhandledRejection', (error) => shutdown('Unhandled rejection', error));
+
+initializeWorkspacePersistence()
+  .then(() => {
+    server = app.listen(PORT, () => {
+      console.log(`FuelGuard backend listening on http://localhost:${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error('[FuelGuard] Unable to initialize durable workspace storage:', error);
+    process.exitCode = 1;
+  });

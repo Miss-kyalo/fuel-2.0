@@ -1,12 +1,46 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { store } from '../data/store.js';
+import { listStoredFiles, saveUploadedFile, validateUpload } from '../services/storageService.js';
+import { requireStationOwner2FA } from '../middleware/stationOwnerGate.js';
+import { getPersistenceStatus } from '../services/workspacePersistence.js';
 
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    const error = validateUpload({
+      originalname: file.originalname,
+      mimetype: file.mimetype,
+      size: 0,
+      buffer: Buffer.alloc(0),
+    });
+    if (error && !error.includes('signature') && !error.includes('binary data')) {
+      const uploadError = new Error(error);
+      uploadError.status = 400;
+      callback(uploadError);
+      return;
+    }
+    callback(null, true);
+  },
+});
+
+function formatToday() {
+  return new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 router.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'fuelguard-backend', timestamp: new Date().toISOString() });
+  res.json({
+    status: 'ok',
+    service: 'fuelguard-backend',
+    persistence: getPersistenceStatus(),
+    timestamp: new Date().toISOString(),
+  });
 });
 
 router.get('/workspace', (_req, res) => {
@@ -24,7 +58,7 @@ router.get('/workspace', (_req, res) => {
   });
 });
 
-router.put('/brand', (req, res) => {
+router.put('/brand', requireStationOwner2FA, (req, res) => {
   store.brand = { ...store.brand, ...req.body };
   res.json({ brand: store.brand });
 });
@@ -44,38 +78,78 @@ router.post('/onboarding/activate', (req, res) => {
   res.json({ activated: true, brand: store.brand });
 });
 
-router.post('/lpos', upload.single('paperLpo'), (req, res) => {
-  const { truckPlate, driver, grade, authorizedLiters, rate, route } = req.body;
-  const litersNum = Number(authorizedLiters || 420);
-  const rateNum = Number(rate || 200);
-  const id = `eLPO-2026-${9422 + store.lpos.length}`;
-
-  const created = {
-    id,
-    clientName: store.brand.clientName,
-    kraPin: store.brand.clientPin,
-    truckPlate: (truckPlate || 'KDA 111A').toUpperCase(),
-    driver: driver || 'James Mwangi',
-    grade: grade || 'Diesel',
-    authorizedLiters: litersNum,
-    rate: rateNum,
-    totalValue: litersNum * rateNum,
-    validity: 'Valid for 14 Days (Until Dec 30, 2026)',
-    status: 'Approved & Ready for Dispatch',
-    route: route || 'Nairobi - Mombasa transit fueling',
-    createdAt: '16 Dec 2026',
-    ocrFile: req.file ? req.file.originalname : 'paper_lpo_77182.pdf',
-  };
-
-  store.lpos.unshift(created);
-  res.status(201).json({ lpo: created, lpos: store.lpos });
+router.get('/storage/files', async (_req, res, next) => {
+  try {
+    res.json({ records: store.storedFiles, filesOnDisk: await listStoredFiles() });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.post('/dispatch/authorize', (req, res) => {
+router.post('/storage/upload', upload.single('file'), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No file provided.' });
+    const file = await saveUploadedFile(req.file, req.body.category || 'documents');
+    store.storedFiles.unshift(file);
+    res.status(201).json({ file, storedFiles: store.storedFiles });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/lpos', upload.single('paperLpo'), async (req, res, next) => {
+  try {
+    const { truckPlate, driver, grade, authorizedLiters, rate, route } = req.body;
+    const litersNum = Number(authorizedLiters);
+    const rateNum = Number(rate);
+    if (
+      !truckPlate ||
+      !driver ||
+      !grade ||
+      !Number.isFinite(litersNum) ||
+      litersNum <= 0 ||
+      !Number.isFinite(rateNum) ||
+      rateNum <= 0
+    ) {
+      return res.status(400).json({ error: 'Valid vehicle, driver, fuel grade, liters, and rate are required.' });
+    }
+    const storedFile = req.file ? await saveUploadedFile(req.file, 'lpos') : null;
+    const id = `eLPO-2026-${9422 + store.lpos.length}`;
+
+    const created = {
+      id,
+      clientName: store.brand.clientName,
+      kraPin: store.brand.clientPin,
+      truckPlate: String(truckPlate).trim().toUpperCase(),
+      driver: String(driver).trim(),
+      grade,
+      authorizedLiters: litersNum,
+      rate: rateNum,
+      totalValue: litersNum * rateNum,
+      validity: 'Valid for 14 Days',
+      status: 'Approved & Ready for Dispatch',
+      route: route || 'Nairobi - Mombasa transit fueling',
+      createdAt: formatToday(),
+      ocrFile: storedFile?.originalName || null,
+      storedFileId: storedFile?.id || null,
+    };
+
+    if (storedFile) store.storedFiles.unshift(storedFile);
+    store.lpos.unshift(created);
+    res.status(201).json({ lpo: created, lpos: store.lpos });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/dispatch/authorize', requireStationOwner2FA, (req, res) => {
   const { lpoId, pump } = req.body;
   const targetLpo = store.lpos.find((l) => l.id === lpoId);
   if (!targetLpo) {
     return res.status(404).json({ error: 'e-LPO not found' });
+  }
+  if (targetLpo.status === 'Dispensed & Invoiced') {
+    return res.status(409).json({ error: 'This e-LPO has already been dispensed and invoiced.' });
   }
 
   targetLpo.status = 'Dispensed & Invoiced';
@@ -93,12 +167,12 @@ router.post('/dispatch/authorize', (req, res) => {
   });
 
   const fuelId = `FUEL-2026-0${882 + store.fuelEntries.length}`;
-  const invoiceNumber = `TSCT-01-20261216-00${43 + store.fuelEntries.length}`;
+  const invoiceNumber = `TSCT-01-${Date.now()}`;
 
   const entry = {
     id: fuelId,
-    date: '16 Dec 2026',
-    time: '07:19 AM',
+    date: formatToday(),
+    time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
     truckPlate: targetLpo.truckPlate,
     driver: targetLpo.driver,
     pump: pump || 'Pump 1',
@@ -127,23 +201,60 @@ router.post('/dispatch/authorize', (req, res) => {
 });
 
 router.post('/disputes', (req, res) => {
+  const {
+    fuelEntryId,
+    invoiceRef,
+    lpoRef,
+    truckPlate,
+    liters,
+    billedRate,
+    contractRate,
+    billedAmount,
+    expectedAmount,
+    disputedAmount,
+    category,
+    notes,
+    attachment,
+  } = req.body;
+
+  const amount = Number(disputedAmount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Disputed amount must be greater than zero.' });
+  }
+
   const id = `DISP-0${414 + store.disputes.length}`;
   const created = {
     id,
-    dateRaised: '16 Dec 2026',
+    dateRaised: formatToday(),
     clientName: store.brand.clientName,
+    fuelEntryId: fuelEntryId || null,
+    invoiceRef: invoiceRef || null,
+    lpoRef: lpoRef || null,
+    truckPlate: truckPlate || null,
+    liters: liters !== undefined ? Number(liters) : null,
+    billedRate: billedRate !== undefined ? Number(billedRate) : null,
+    contractRate: contractRate !== undefined ? Number(contractRate) : null,
+    billedAmount: billedAmount !== undefined ? Number(billedAmount) : null,
+    expectedAmount: expectedAmount !== undefined ? Number(expectedAmount) : null,
+    disputedAmount: amount,
+    category: category || 'General Billing Query',
+    notes: notes || '',
+    attachment: attachment || null,
     status: 'Under Review',
     actionTaken: 'Reviewing terms',
     etimsStatus: 'Pending Approval',
     creditNoteNumber: null,
-    ...req.body,
   };
   store.disputes.unshift(created);
   res.status(201).json({ dispute: created, disputes: store.disputes });
 });
 
-router.post('/disputes/:id/resolve', (req, res) => {
+router.post('/disputes/:id/resolve', requireStationOwner2FA, (req, res) => {
   const { approved } = req.body;
+  const target = store.disputes.find((d) => d.id === req.params.id);
+  if (!target) {
+    return res.status(404).json({ error: 'Dispute not found.' });
+  }
   const cnNumber = `CN-2026-0${413 + store.disputes.length}`;
   let creditAmount = 0;
 
@@ -171,7 +282,7 @@ router.post('/disputes/:id/resolve', (req, res) => {
     store.outstandingBalance = Math.max(0, store.outstandingBalance - creditAmount);
     store.statements.unshift({
       id: `STMT-${Date.now()}`,
-      date: '16 Dec 2026',
+      date: formatToday(),
       docRef: cnNumber,
       lpoRef: req.params.id,
       type: 'Credit Note',
@@ -190,50 +301,69 @@ router.post('/disputes/:id/resolve', (req, res) => {
   });
 });
 
-router.post('/deliveries/upload', upload.single('invoice'), (req, res) => {
-  const {
-    supplier = 'Rubis Energy Kenya',
-    invoiceRef = 'SUP-2026-8912',
-    grade = 'Diesel',
-    tankId = 'Tank 1',
-    invoiceLiters = 15000,
-    openingDip = 2100,
-    postDip = 16920,
-    rate = 194.5,
-  } = req.body;
+router.post('/deliveries/upload', requireStationOwner2FA, upload.single('invoice'), async (req, res, next) => {
+  try {
+    const {
+      supplier = 'Rubis Energy Kenya',
+      invoiceRef = 'SUP-2026-8912',
+      grade = 'Diesel',
+      tankId = 'Tank 1',
+      invoiceLiters = 15000,
+      openingDip = 2100,
+      postDip = 16920,
+      rate = 194.5,
+    } = req.body;
 
-  const invL = Number(invoiceLiters);
-  const openD = Number(openingDip);
-  const postD = Number(postDip);
-  const tankRise = postD - openD;
-  const variance = tankRise - invL;
-  const variancePct = Number(((variance / invL) * 100).toFixed(2));
-  const totalCost = invL * Number(rate);
+    const invL = Number(invoiceLiters);
+    const openD = Number(openingDip);
+    const postD = Number(postDip);
+    const tankRise = postD - openD;
+    const variance = tankRise - invL;
+    if (
+      !Number.isFinite(invL) ||
+      invL <= 0 ||
+      !Number.isFinite(openD) ||
+      openD < 0 ||
+      !Number.isFinite(postD) ||
+      postD < 0 ||
+      !Number.isFinite(Number(rate)) ||
+      Number(rate) <= 0
+    ) {
+      return res.status(400).json({ error: 'Invoice volume, dips, and unit rate must be valid positive amounts.' });
+    }
+    const storedFile = req.file ? await saveUploadedFile(req.file, 'deliveries') : null;
+    const variancePct = Number(((variance / invL) * 100).toFixed(2));
+    const totalCost = invL * Number(rate);
 
-  const delivery = {
-    id: `DEL-00${store.deliveries.length + 1}`,
-    date: '16 Dec 2026',
-    invoiceRef,
-    supplier,
-    grade,
-    tankId,
-    invoiceLiters: invL,
-    openingDip: openD,
-    postDip: postD,
-    tankRise,
-    variance,
-    variancePct,
-    rate: Number(rate),
-    totalCost,
-    attachment: req.file ? req.file.originalname : `rubis_invoice_${invoiceRef}.pdf`,
-    status: Math.abs(variancePct) > store.brand.varianceAlertPercent ? 'Variance Flagged' : 'Reconciled',
-  };
+    const delivery = {
+      id: `DEL-00${store.deliveries.length + 1}`,
+      date: formatToday(),
+      invoiceRef,
+      supplier,
+      grade,
+      tankId,
+      invoiceLiters: invL,
+      openingDip: openD,
+      postDip: postD,
+      tankRise,
+      variance,
+      variancePct,
+      rate: Number(rate),
+      totalCost,
+      attachment: storedFile?.originalName || `rubis_invoice_${invoiceRef}.pdf`,
+      storedFileId: storedFile?.id || null,
+      status: Math.abs(variancePct) > store.brand.varianceAlertPercent ? 'Variance Flagged' : 'Reconciled',
+    };
 
-  store.deliveries.unshift(delivery);
-  res.status(201).json({ delivery, deliveries: store.deliveries });
+    store.deliveries.unshift(delivery);
+    if (storedFile) store.storedFiles.unshift(storedFile);
+    res.status(201).json({ delivery, deliveries: store.deliveries });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.post('/deliveries/:id/reconcile', (req, res) => {
+router.post('/deliveries/:id/reconcile', requireStationOwner2FA, (req, res) => {
   const { flagDispute } = req.body;
   store.deliveries = store.deliveries.map((d) =>
     d.id === req.params.id
