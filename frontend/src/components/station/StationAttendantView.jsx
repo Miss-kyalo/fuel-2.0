@@ -32,7 +32,7 @@ export default function StationAttendantView() {
     if (!query) return lpos;
     return lpos.filter((lpo) =>
       [lpo.id, lpo.truckPlate, lpo.driver, lpo.clientName].some((val) =>
-        String(val || '').toLowerCase().includes(query)
+        (typeof (val || '') === 'symbol' ? '' : String(val || '')).toLowerCase().includes(query)
       )
     );
   }, [lpos, query]);
@@ -42,9 +42,9 @@ export default function StationAttendantView() {
     primaryMatch && primaryMatch.status !== 'Dispensed & Invoiced';
 
   const matchedVehicle = useMemo(() => {
-    const plateKey = String(primaryMatch?.truckPlate || lookup).trim().toLowerCase();
+    const plateKey = (typeof (primaryMatch?.truckPlate || lookup) === 'symbol' ? '' : String((primaryMatch?.truckPlate || lookup || ''))).trim().toLowerCase();
     if (!plateKey) return null;
-    return vehicles.find((v) => String(v.plate || '').toLowerCase().includes(plateKey)) || null;
+    return vehicles.find((v) => (typeof (v.plate || '') === 'symbol' ? '' : String(v.plate || '')).toLowerCase().includes(plateKey)) || null;
   }, [vehicles, primaryMatch, lookup]);
 
   const stationAlerts = useMemo(

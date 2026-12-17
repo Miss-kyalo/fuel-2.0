@@ -13,7 +13,7 @@ export default function ReceivedCashReconView() {
         (entry) =>
           entry.paidInCash ||
           entry.paymentMethod === 'Cash' ||
-          String(entry.id || '').startsWith('CASH-')
+          (typeof (entry.id || '') === 'symbol' ? '' : String(entry.id || '')).startsWith('CASH-')
       ),
     [fuelEntries]
   );
@@ -31,11 +31,7 @@ export default function ReceivedCashReconView() {
     return [...map.values()];
   }, [cashEntries]);
 
-  const todayLabel = new Date().toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  const todayLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
   const todayCashKes = useMemo(
     () =>

@@ -4,6 +4,31 @@ import { Plus, Upload, Download, CheckCircle2 } from 'lucide-react';
 import { useFuelGuard } from '../../context/FuelGuardContext';
 
 export default function ClientDisputesView() {
+
+const handleDownloadCreditNote = (dispute) => {
+  const noteId = dispute?.creditNoteId || dispute?.creditNoteNumber || dispute?.creditNote || `CN-${dispute?.id || 'NOTE'}`;
+  const content = [
+    'CREDIT NOTE',
+    '========================================',
+    `Credit Note #: ${noteId}`,
+    `Dispute ID:     ${dispute?.id ?? 'N/A'}`,
+    `Client:         ${dispute?.clientName ?? 'N/A'}`,
+    `LPO / Ref:      ${dispute?.lpoId || dispute?.reference || 'N/A'}`,
+    `Status:         ${dispute?.status ?? 'N/A'}`,
+    `Credit Amount:  KES ${Number(dispute?.creditAmount ?? dispute?.amount ?? 0).toLocaleString()}`,
+    `Notes:          ${dispute?.resolution || dispute?.reason || 'Approved credit adjustment'}`,
+  ].join('\n');
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${String(noteId).replace(/[^a-zA-Z0-9_-]/g, '_')}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
   const { disputes, fuelEntries, raiseDispute, setPreviewDoc, brand, showToast } = useFuelGuard();
   const [showForm, setShowForm] = useState(true);
   const [selectedEntryId, setSelectedEntryId] = useState(fuelEntries[0]?.id || '');
@@ -225,7 +250,7 @@ export default function ClientDisputesView() {
                     >
                       <Download className="h-3 w-3" /> Credit Note {d.creditNoteNumber} PDF
                     </button>
-                  ) : (
+) : (
                     <span className="text-slate-400">Assigned to Station Manager</span>
                   )}
                 </td>

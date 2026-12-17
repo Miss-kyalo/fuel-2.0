@@ -39,7 +39,7 @@ export default function AttendantPortal() {
     if (!query) return lpos;
     return lpos.filter((lpo) =>
       [lpo.id, lpo.truckPlate, lpo.driver, lpo.clientName, lpo.status].some((v) =>
-        String(v || '').toLowerCase().includes(query)
+        (typeof (v || '') === 'symbol' ? '' : String(v || '')).toLowerCase().includes(query)
       )
     );
   }, [lpos, query]);
@@ -50,17 +50,13 @@ export default function AttendantPortal() {
         (entry) =>
           entry.paidInCash ||
           entry.paymentMethod === 'Cash' ||
-          String(entry.id || '').startsWith('CASH-')
+          (typeof (entry.id || '') === 'symbol' ? '' : String(entry.id || '')).startsWith('CASH-')
       ),
     [fuelEntries]
   );
 
   const todayCashKes = useMemo(() => {
-    const todayStr = new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
+    const todayStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     return cashSales
       .filter((item) => !item.date || item.date === todayStr)
       .reduce((sum, item) => sum + Number(item.totalValue || 0), 0);
@@ -150,7 +146,7 @@ export default function AttendantPortal() {
             {visibleLpos.map((lpo) => {
               const isReady =
                 lpo.status !== 'Dispensed & Invoiced' &&
-                !String(lpo.status || '').includes('Cash');
+                !(typeof (lpo.status || '') === 'symbol' ? '' : String(lpo.status || '')).includes('Cash');
               const cashReceived = Boolean(cashReceivedByLpo[lpo.id]);
 
               return (

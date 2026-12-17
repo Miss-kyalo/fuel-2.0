@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import { useFuelGuard } from '../../context/FuelGuardContext';
+import StationEtimsOnboardingView from './StationEtimsOnboardingView';
 
 export default function StationOwnerAuthView() {
   const { stationAuth, verifyOwnerTemp, resetOwnerPassword, verifyOwner2FA, showToast } =
@@ -129,8 +130,13 @@ export default function StationOwnerAuthView() {
           </>
         )}
         {stationAuth.twoFactorVerified ? (
+          <div className="space-y-4">
           <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
             <KeyRound className="h-4 w-4" /> Security steps complete. Station tools are unlocked.
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#08101c] p-4">
+            <StationEtimsOnboardingView />
+          </div>
           </div>
         ) : (
           <button

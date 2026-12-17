@@ -5,11 +5,15 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import apiRoutes from './routes/api.js';
 import v2Routes from './routes/v2.js';
+import integrationsRoutes from './routes/integrations.js';
 import { pool } from './config/db.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { workspacePersistenceMiddleware, initializeWorkspacePersistence } from './services/workspacePersistence.js';
 
 const app = express();
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+}
 const PORT = process.env.PORT || 5000;
 const allowedOrigins = new Set(
   (process.env.CORS_ORIGINS || 'http://localhost:5173')
@@ -50,6 +54,7 @@ app.use('/api', apiLimiter);
 app.use('/api', workspacePersistenceMiddleware);
 app.use('/api', apiRoutes);
 app.use('/api/v2', v2Routes);
+app.use('/api/integrations', integrationsRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
@@ -79,6 +84,7 @@ process.once('unhandledRejection', (error) => shutdown('Unhandled rejection', er
 initializeWorkspacePersistence()
   .then(() => {
     server = app.listen(PORT, () => {
+      server.on('error', (error) => shutdown('Server listen error', error));
       console.log(`FuelGuard backend listening on http://localhost:${PORT}`);
     });
   })

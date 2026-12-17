@@ -7,12 +7,14 @@ import ClientPortal from './components/client/ClientPortal';
 import AttendantPortal from './components/attendant/AttendantPortal';
 import DriverCompanionView from './components/driver/DriverCompanionView';
 import DocumentPreviewModal from './components/modals/DocumentPreviewModal';
+import FuelGuardSignInGate from './components/auth/FuelGuardSignInGate';
 
 function WorkspaceShell() {
   const { activePortal, setActivePortal, brand, toastMessage, apiOnline, cacheAvailable } =
     useFuelGuard();
 
-  const stationHeading = String(brand?.stationName || 'FUELGUARD STATION').toUpperCase();
+  const rawStation = brand?.stationName;
+  const stationHeading = (typeof rawStation === "symbol" ? "FUELGUARD STATION" : String(rawStation || "FUELGUARD STATION")).toUpperCase();
   const primaryColor = brand?.primaryColor || '#1E3A8A';
 
   return (
@@ -57,7 +59,7 @@ function WorkspaceShell() {
           <button
             type="button"
             onClick={() => setActivePortal('driver')}
-            style={activePortal === 'attendant' ? <AttendantPortal /> : activePortal === 'driver' ? { backgroundColor: primaryColor } : undefined}
+            style={activePortal === 'driver' ? { backgroundColor: primaryColor } : undefined}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               activePortal === 'driver'
                 ? 'text-white shadow'
@@ -65,6 +67,18 @@ function WorkspaceShell() {
             }`}
           >
             <Smartphone className="h-3.5 w-3.5" /> Driver Companion
+          </button>
+            <button
+            type="button"
+            onClick={() => setActivePortal('attendant')}
+            style={activePortal === 'attendant' ? { backgroundColor: primaryColor } : undefined}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              activePortal === 'attendant'
+                ? 'text-white shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Smartphone className="h-3.5 w-3.5" /> Attendant Companion
           </button>
         </div>
       </header>
@@ -91,6 +105,7 @@ function WorkspaceShell() {
       {activePortal === 'station' && <StationPortal />}
       {activePortal === 'client' && <ClientPortal />}
       {activePortal === 'driver' && <DriverCompanionView />}
+      {activePortal === 'attendant' && <AttendantPortal />}
 
       <DocumentPreviewModal />
     </div>
@@ -100,7 +115,9 @@ function WorkspaceShell() {
 export default function App() {
   return (
     <FuelGuardProvider>
-      <WorkspaceShell />
+      <FuelGuardSignInGate>
+        <WorkspaceShell />
+      </FuelGuardSignInGate>
     </FuelGuardProvider>
   );
 }
